@@ -1,0 +1,31 @@
+# Tidewatch's telemetry client for Rust. Apps depend on it from the public repository
+# attunehq/tidewatch-client, where scripts/package-client publishes this file with everything
+# but its last table. So nothing above that table is inherited from the workspace: it has to
+# mean the same there, where there is none.
+[package]
+name = "tidewatch-client"
+# The version of both clients, this one and TypeScript's. ../package.json says it too, and
+# scripts/package-client refuses the two apart. Raise it with any change to what is published:
+# a version, once published, never changes.
+version = "0.1.0"
+edition = "2024"
+description = "Sends what an app says through `tracing` and `metrics` to Tidewatch, Attune's monitoring."
+license = "UNLICENSED"
+publish = false
+repository = "https://github.com/attunehq/tidewatch-client"
+
+[lib]
+name = "tidewatch_client"
+path = "tidewatch.rs"
+
+[dependencies]
+getrandom = "0.4.3"
+# A recorder hears only the `metrics` it was built against, so this must resolve to the version
+# the app records with: both are allowed, and README.md says how to check that they agree.
+metrics = ">=0.24.6, <0.26"
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls"] }
+serde_json = "1.0.154"
+tokio = { version = "1.54.1", features = ["macros", "rt", "sync", "time"] }
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.23", default-features = false, features = ["registry", "std"] }
+
