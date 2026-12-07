@@ -10,7 +10,7 @@ and traces.
 ([the README above this one](../README.md) says how versions work):
 
 ```sh
-pnpm add github:attunehq/tidewatch-client#v0.1.0    # or bun add, or npm install
+pnpm add github:attunehq/tidewatch-client#v0.1.1    # or bun add, or npm install
 ```
 
 It arrives built, as JavaScript with its types, so it runs from `node_modules` on Node, which
@@ -113,6 +113,13 @@ the number once a minute and holds it against the threshold:
 
 `tidewatch.check("queue-deep")` does not compile: there is nothing for the app to say.
 
+- **`service.version` is which build is running**: the tag the build was made for, if a
+  tagged release built it, and otherwise the short SHA of its commit
+  (`git rev-parse --short=7 HEAD`), given to the process by whatever builds it, in an
+  environment variable, say. Tidewatch shows it beside the service on its app's page, marks
+  the page's charts where a version first sent, and lists, on an incident's page, a version
+  that arrived as the trouble began. `package.json`'s version is usually the same from one
+  deploy to the next, and then nothing is marked and nothing listed.
 - **Labels** tell one series of a metric from another. Keep their values few: a state, a
   route, a status. Never an id.
 - **`log` does not print.** It sends to Tidewatch only, so forward to it from the logger the

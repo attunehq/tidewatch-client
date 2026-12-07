@@ -7,7 +7,7 @@ name = "tidewatch-client"
 # The version of both clients, this one and TypeScript's. ../package.json says it too, and
 # scripts/package-client refuses the two apart. Raise it with any change to what is published:
 # a version, once published, never changes.
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 description = "Sends what an app says through `tracing` and `metrics` to Tidewatch, Attune's monitoring."
 license = "UNLICENSED"

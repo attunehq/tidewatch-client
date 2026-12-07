@@ -17,9 +17,9 @@ version is a tag there, and a tag never moves, so a version an app names is alwa
 code. It needs no credential, in an app's builds or anywhere else.
 
 ```sh
-pnpm add github:attunehq/tidewatch-client#v0.1.0
-bun add github:attunehq/tidewatch-client#v0.1.0
-npm install github:attunehq/tidewatch-client#v0.1.0
+pnpm add github:attunehq/tidewatch-client#v0.1.1
+bun add github:attunehq/tidewatch-client#v0.1.1
+npm install github:attunehq/tidewatch-client#v0.1.1
 ```
 
 ```ts
@@ -27,7 +27,7 @@ import { connect } from "@attunehq/tidewatch";
 ```
 
 ```toml
-tidewatch-client = { git = "https://github.com/attunehq/tidewatch-client", tag = "v0.1.0" }
+tidewatch-client = { git = "https://github.com/attunehq/tidewatch-client", tag = "v0.1.1" }
 ```
 
 To take a newer version, change the tag. An old one keeps working: the API the clients speak

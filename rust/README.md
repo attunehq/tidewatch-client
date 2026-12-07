@@ -10,7 +10,7 @@ It does not declare or report on monitors; a Rust app does that over plain HTTP
 ([the README above this one](../README.md) says how versions work):
 
 ```toml
-tidewatch-client = { git = "https://github.com/attunehq/tidewatch-client", tag = "v0.1.0" }
+tidewatch-client = { git = "https://github.com/attunehq/tidewatch-client", tag = "v0.1.1" }
 ```
 
 To take a newer version, change the tag. An old one keeps working: the API it speaks is
@@ -37,10 +37,11 @@ use tracing_subscriber::util::SubscriberInitExt;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let tidewatch = tidewatch::connect(
-        tidewatch::Options::from_env("server") // this process, among its project's
-            .version(env!("CARGO_PKG_VERSION")),
-    );
+    let options = tidewatch::Options::from_env("server"); // this process, among its project's
+    let tidewatch = tidewatch::connect(match option_env!("APP_VERSION") {
+        Some(version) if !version.is_empty() => options.version(version), // which build: see below
+        _ => options,
+    });
     tracing_subscriber::registry()
         .with(tracing_subscriber::fmt::layer())
         .with(tidewatch.layer())
@@ -73,6 +74,32 @@ kin give a metric its unit and description.
 Events and spans below `INFO` are not sent unless `Options::min_level` says otherwise. That is
 the client's own floor: the app's other layers see what they saw before. Logs and spans are
 sent every 5 seconds, or as soon as 500 are waiting; metrics every minute.
+
+## Say which build is running
+
+`version` is sent as `service.version`. Tidewatch shows it beside the service on its app's
+page, marks the page's charts where a version first sent, and lists, on an incident's page, a
+version that arrived as the trouble began. So say what tells one deploy from the next: **the
+tag the build was made for, if a tagged release built it, and otherwise the short SHA of its
+commit.** The crate's version (`CARGO_PKG_VERSION`) is usually the same from one deploy to the
+next, and then nothing is marked and nothing listed.
+
+The build has to be told, since git's files are seldom in a container's build. Whatever
+builds the image works it out and passes it, and the Dockerfile hands it to the compiler:
+
+```sh
+version=$(git describe --tags --exact-match 2>/dev/null || git rev-parse --short=7 HEAD)
+docker build --build-arg APP_VERSION="$version" .
+```
+
+```dockerfile
+ARG APP_VERSION=
+RUN cargo build --release
+```
+
+`option_env!` reads it as the app compiles. A build nobody told, as `cargo run` on a laptop
+is, sends no version, which is truer than a made-up one. `APP_VERSION` is only this example's
+name for it.
 
 ## One trace across services
 
