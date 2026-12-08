@@ -1,34 +1,26 @@
-# Tidewatch's telemetry client for Rust
+# Tidewatch Rust client
 
-[`tidewatch.rs`](tidewatch.rs) is the whole client: one file that turns what an app already
-says through the `tracing` and `metrics` crates into logs, spans, and metrics in Tidewatch.
-It does not declare or report on monitors; a Rust app does that over plain HTTP
-([the API's reference](https://github.com/attunehq/tidewatch/blob/main/docs/api.md)).
+[`tidewatch.rs`](tidewatch.rs) is a single-file telemetry client that exports your existing `tracing` logs/spans and `metrics` measurements to Tidewatch over OTLP/HTTP JSON.
 
-**To use it, depend on it**, from the public repository
-[attunehq/tidewatch-client](https://github.com/attunehq/tidewatch-client), by version
-([the README above this one](../README.md) says how versions work):
+This crate covers telemetry only; Rust apps declare and report monitors over plain HTTP (see the [API reference](https://github.com/attunehq/tidewatch/blob/main/docs/api.md)).
+
+## Installation
+
+Add the tagged dependency from [attunehq/tidewatch-client](https://github.com/attunehq/tidewatch-client) (see [clients/README.md](../README.md) for versioning details):
 
 ```toml
-tidewatch-client = { git = "https://github.com/attunehq/tidewatch-client", tag = "v0.1.1" }
+tidewatch-client = { git = "https://github.com/attunehq/tidewatch-client", tag = "v0.1.2" }
 ```
 
-To take a newer version, change the tag. An old one keeps working: the API it speaks is
-OpenTelemetry's, and versioned (`/v1`). Nothing yet tells an app that its version has fallen
-behind, as Tidewatch does for the TypeScript client.
+### Matching your `metrics` crate version
 
-**It must share the app's `metrics`.** A recorder hears only the version of `metrics` it was
-built against, and the client builds against 0.24 or 0.25, whichever Cargo gives it. Left to
-itself Cargo gives it the newest, so in an app that records with 0.24,
-`metrics::set_global_recorder(tidewatch.recorder())` does not compile, and the compiler says
-that two versions of `metrics` are in use. `cargo tree -i metrics` shows them, and this makes
-them one:
+A global recorder only captures metrics from the same `metrics` major/minor version. This crate supports both `0.24` and `0.25`, so Cargo resolves to `0.25` by default. If your app uses `metrics` `0.24`, `metrics::set_global_recorder(tidewatch.recorder())` will fail to compile due to duplicate `metrics` versions. Check with `cargo tree -i metrics` and unify them:
 
 ```sh
-cargo update -p metrics@0.25.1 --precise 0.24.6    # the client's, to the app's
+cargo update -p metrics@0.25.1 --precise 0.24.6    # match your app's metrics version
 ```
 
-## Connect, then log and count as usual
+## Quick start
 
 ```rust
 use tidewatch_client as tidewatch;
@@ -37,9 +29,9 @@ use tracing_subscriber::util::SubscriberInitExt;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let options = tidewatch::Options::from_env("server"); // this process, among its project's
+    let options = tidewatch::Options::from_env("server"); // service name within this project
     let tidewatch = tidewatch::connect(match option_env!("APP_VERSION") {
-        Some(version) if !version.is_empty() => options.version(version), // which build: see below
+        Some(version) if !version.is_empty() => options.version(version),
         _ => options,
     });
     tracing_subscriber::registry()
@@ -50,42 +42,33 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     serve().await;
 
-    // The last few seconds of telemetry are still waiting to be sent.
+    // Flush the last few seconds of buffered telemetry before exit.
     tidewatch.shutdown().await;
     Ok(())
 }
 ```
 
-From then on the app's own `tracing` and `metrics` calls are what Tidewatch gets:
+Once connected, your existing `tracing` and `metrics` calls flow directly to Tidewatch:
 
-| The app writes | Tidewatch gets |
-| - | - |
-| `tracing::info!(county = "king", "swept {pages} pages")` | A log: the message, the level, each field as an attribute, and the `target` it was written in. Inside a span, it carries the span's ids. |
-| `tracing::error!("the county's site is down")` | A log, and the span it happened in is marked failed, with that message. |
-| `#[tracing::instrument]`, `info_span!("sweep county")` | A span, sent when it closes: its name, when it began and ended, and its fields as attributes. A span inside another is its child, in the same trace. |
-| `info_span!("request", otel.name = %route, otel.kind = "server")` | The same, called what `otel.name` says and not `request`, for a name the code cannot know until it runs. `otel.kind` is `server` for answering a request and `client` for making one. Both may be recorded after the span is made. |
-| `metrics::counter!("jobs.done").increment(1)` | How many were counted since the last send. |
-| `metrics::gauge!("queue.depth").set(12.0)` | What it reads now, every send. |
-| `metrics::histogram!("request.duration").record(20.1)` | How the values recorded since the last send were spread: how many, their sum, the least and greatest, and counts in buckets about 9% wide. |
+| Your code | Sent to Tidewatch |
+| --------- | ----------------- |
+| `tracing::info!(county = "king", "swept {pages} pages")` | Log record with message, level, fields as attributes, `target`, and current trace/span IDs. |
+| `tracing::error!("the county's site is down")` | Log record, and marks the enclosing span as failed with this message. |
+| `#[tracing::instrument]`, `info_span!("sweep county")` | Span emitted on close with name, timing, fields as attributes, and parent-child trace nesting. |
+| `info_span!("request", otel.name = %route, otel.kind = "server")` | Dynamic span name via `otel.name` and span kind via `otel.kind` (`server` or `client`). Both can be recorded after span creation. |
+| `metrics::counter!("jobs.done").increment(1)` | Delta count since the previous flush. |
+| `metrics::gauge!("queue.depth").set(12.0)` | Current value at each flush. |
+| `metrics::histogram!("request.duration").record(20.1)` | Count, sum, min, max, and ~9%-wide exponential buckets since the previous flush. |
 
-Labels (`"queue" => "sweeps"`) become attributes, and `metrics::describe_counter!` and its
-kin give a metric its unit and description.
+Metric labels (`"queue" => "sweeps"`) become attributes; `metrics::describe_*!` macros set metric units and descriptions.
 
-Events and spans below `INFO` are not sent unless `Options::min_level` says otherwise. That is
-the client's own floor: the app's other layers see what they saw before. Logs and spans are
-sent every 5 seconds, or as soon as 500 are waiting; metrics every minute.
+By default, events and spans below `INFO` are dropped by the Tidewatch layer (override with `Options::min_level`); other `tracing` layers are unaffected. Logs and spans flush every 5 seconds or at 500 buffered records; metrics flush every minute.
 
-## Say which build is running
+## Reporting deploy versions
 
-`version` is sent as `service.version`. Tidewatch shows it beside the service on its app's
-page, marks the page's charts where a version first sent, and lists, on an incident's page, a
-version that arrived as the trouble began. So say what tells one deploy from the next: **the
-tag the build was made for, if a tagged release built it, and otherwise the short SHA of its
-commit.** The crate's version (`CARGO_PKG_VERSION`) is usually the same from one deploy to the
-next, and then nothing is marked and nothing listed.
+Passing `.version(...)` sets `service.version`. Tidewatch displays it on the app page, marks charts when a new version first appears, and flags recent deploys on incident pages.
 
-The build has to be told, since git's files are seldom in a container's build. Whatever
-builds the image works it out and passes it, and the Dockerfile hands it to the compiler:
+Set it to **the git tag for tagged releases, or the 7-character commit SHA otherwise**—not `CARGO_PKG_VERSION`, which rarely changes between deploys. Pass it at Docker build time so `option_env!` compiles it in:
 
 ```sh
 version=$(git describe --tags --exact-match 2>/dev/null || git rev-parse --short=7 HEAD)
@@ -97,74 +80,52 @@ ARG APP_VERSION=
 RUN cargo build --release
 ```
 
-`option_env!` reads it as the app compiles. A build nobody told, as `cargo run` on a laptop
-is, sends no version, which is truer than a made-up one. `APP_VERSION` is only this example's
-name for it.
+Local `cargo run` builds without `APP_VERSION` omit `service.version` rather than sending a placeholder.
 
-## One trace across services
+## Distributed tracing
 
-A trace continues into another service when the caller sends a `traceparent` header and the
-service that is called reads it.
+Propagate traces across services using the W3C `traceparent` header:
 
 ```rust
-// Calling: the header names the span this code is running in.
+// Outbound request: attach the current span's traceparent.
 if let Some(header) = tidewatch::traceparent() {
     request = request.header("traceparent", header);
 }
 
-// Called: a span given the header in a field of that name joins the caller's trace.
+// Inbound request: join the caller's trace via a `traceparent` span field.
 let header = request.headers().get("traceparent").and_then(|value| value.to_str().ok());
 let span = tracing::info_span!("sweep", traceparent = header.unwrap_or_default());
 ```
 
-The field can also be recorded on a span that already exists
-(`span.record("traceparent", header)`), as long as that is before anything happens inside it.
-`tidewatch::traceparent()` needs the subscriber to be built on `tracing_subscriber::registry()`,
-as above.
+You can also record `traceparent` onto an existing span (`span.record("traceparent", header)`) before recording child work inside it. `tidewatch::traceparent()` requires a subscriber built on `tracing_subscriber::registry()`.
 
-## It never takes the app down with it
+## Safety and reliability
 
-- Nothing here panics, and nothing returns an error, because of Tidewatch. What could not be
-  sent is told to `Options::on_error` (one line on stderr unless you pass one) and is otherwise
-  forgotten.
-- Nothing here holds the app up. An event, a span, or a count costs a little memory and a lock
-  held for a moment. Everything slower happens on a thread of the client's own, so an app
-  whose runtime is busy still has its telemetry sent, and the client's own requests are never
-  recorded as telemetry. Only `flush()` and `shutdown()` wait on Tidewatch, for at most the
-  time one request may take (5 seconds), and only if you `await` them.
-- What is waiting to be sent is bounded: 5,000 logs, 5,000 spans, and 2,000 metric series
-  (a name with one set of labels). Past that, the newest are dropped and counted, and
-  `on_error` is told how many.
-- When Tidewatch cannot be reached, or says to try later, what was to be sent is kept and sent
-  again with the next send, and `on_error` is told once, not every five seconds until it is
-  back. When Tidewatch refuses something outright (a bad token, say), it is dropped and
-  `on_error` is told each time.
+- **Never panics or errors your app:** Export failures go to `Options::on_error` (one line on stderr by default) and are otherwise dropped.
+- **Non-blocking:** Recording an event, span, or metric takes a brief lock and minimal memory. All HTTP exports run on a dedicated background thread, keeping telemetry flowing even if your async runtime is saturated and ensuring the client's own HTTP calls aren't recursively traced. Only `flush()` and `shutdown()` wait (up to 5 seconds per request).
+- **Bounded memory:** Buffers cap at 5,000 logs, 5,000 spans, and 2,000 metric series. Excess records are dropped and reported to `on_error`.
+- **Smart retries:** Transient network errors and 5xx/429 responses retain the batch for the next flush and log to `on_error` once per outage. Permanent rejections (e.g., invalid credentials) drop the batch immediately and report each occurrence.
 
-A process that exits should `await` `shutdown()` first, or what happened in its last seconds
-is not sent.
+Always `await` `shutdown()` before process exit so the final few seconds of telemetry aren't lost.
 
-## Where it calls, and as whom
+## Configuration
 
-| | In Attune's cluster | Anywhere else |
-| - | - | - |
-| `TIDEWATCH_URL` | Tidewatch's address inside the cluster. | Its public address. |
-| Proves itself with | The token Kubernetes keeps at `/var/run/secrets/tidewatch/token`, once the pod asks for one. Nothing to configure. | `TIDEWATCH_API_KEY`, from the app's secret store. |
+| Setting | In Attune's cluster | Outside the cluster |
+| ------- | ------------------- | ------------------- |
+| `TIDEWATCH_URL` | In-cluster Service URL | Public URL (`https://tidewatch.tunas.dev`) |
+| Authentication | Projected Kubernetes token at `/var/run/secrets/tidewatch/token` (automatic) | `TIDEWATCH_API_KEY` from your secret store |
 
-[The API's reference](https://github.com/attunehq/tidewatch/blob/main/docs/api.md) has both addresses, and how a pod asks for the token.
+See the [API reference](https://github.com/attunehq/tidewatch/blob/main/docs/api.md) for URLs and the Kubernetes volume snippet.
 
-The token decides the project and environment. What the app sends names only the service
-(`Options::from_env("server")`), which copy of it this is (the hostname, which in Kubernetes
-is the pod's name), and its version if given.
+The token determines your project and environment. The client sets `service.name` (from `Options::from_env`), `service.instance.id` (hostname / pod name), and `service.version` (if configured).
 
-With `TIDEWATCH_URL` unset, as on a laptop, all of it does nothing, quietly.
+When `TIDEWATCH_URL` is unset (such as on a laptop), the client is a silent no-op.
 
-## Working on it
+## Development
 
-The client is written in attunehq/tidewatch, at `clients/rust`, where it is a member of the
-workspace. There, `scripts/check` lints it and runs its tests,
-`crates/tests/tests/it/client.rs`, which drive it through `tracing` and `metrics` against a
-stub Tidewatch and need no database. `scripts/package-client` builds what apps depend on, and
-compiles it as an app would, outside the workspace.
+Developed in `attunehq/tidewatch` at `clients/rust` as a workspace member:
 
-That directory has a `clippy.toml` of its own because the client reads the clock and the
-environment for itself, which the server's code may not.
+- `scripts/check` lints and runs `crates/tests/tests/it/client.rs` against a stub server (no database needed).
+- `scripts/package-client` builds the standalone published crate and compiles it outside the workspace.
+
+`clients/rust/clippy.toml` overrides workspace lint rules because the client reads the system clock and environment directly.

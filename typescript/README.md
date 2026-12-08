@@ -1,34 +1,26 @@
-# Tidewatch's client for TypeScript
+# Tidewatch TypeScript client
 
-[`tidewatch.ts`](tidewatch.ts) is the whole client: one file, with no dependencies beyond
-`fetch` and three of Node's own modules (`node:fs`, `node:async_hooks`, and
-`node:os`), for Node and Bun. It declares and reports on monitors, and sends logs, metrics,
-and traces.
+[`tidewatch.ts`](tidewatch.ts) is a single-file, zero-dependency client for Node and Bun (using only `fetch`, `node:fs`, `node:async_hooks`, and `node:os`). It handles monitor declarations, heartbeat/check reporting, and OTLP logs, metrics, and traces.
 
-**To use it, depend on it**, from the public repository
-[attunehq/tidewatch-client](https://github.com/attunehq/tidewatch-client), by version
-([the README above this one](../README.md) says how versions work):
+## Installation
+
+Install the tagged release from [attunehq/tidewatch-client](https://github.com/attunehq/tidewatch-client) (see [clients/README.md](../README.md) for versioning details):
 
 ```sh
-pnpm add github:attunehq/tidewatch-client#v0.1.1    # or bun add, or npm install
+pnpm add github:attunehq/tidewatch-client#v0.1.2    # or bun add / npm install
 ```
 
-It arrives built, as JavaScript with its types, so it runs from `node_modules` on Node, which
-will not run TypeScript there. To take a newer version, change the tag. An old one keeps
-working: the https://github.com/attunehq/tidewatch/blob/main/docs/api.md it speaks is plain and versioned (`/v1`).
+The package ships pre-compiled JavaScript and `.d.ts` types so Node can import it directly from `node_modules`. To upgrade, bump the tag; older versions remain compatible with the versioned `/v1` API.
 
-Let your CI ask Tidewatch whether the version it has is still the one Tidewatch ships:
-[the https://github.com/attunehq/tidewatch/blob/main/docs/api.md's reference](https://github.com/attunehq/tidewatch/blob/main/docs/api.md#clients) has the step. When the client changes, that shows in Slack
-as a quiet incident named `tidewatch-client`, which closes once the app moves to the new
-version.
+You can also add a CI step to check whether your installed client matches the server's latest version (see the [API reference](https://github.com/attunehq/tidewatch/blob/main/docs/api.md#clients)). Drift opens a quiet `tidewatch-client` incident in Slack that auto-resolves once you update.
 
-## Declare, then report
+## Monitors
 
 ```ts
 import { connect } from "@attunehq/tidewatch";
 
 const tidewatch = connect({
-  manifest: "scraper", // this process, among its project's
+  manifest: "scraper", // process name within this project
   monitors: [
     {
       key: "run",
@@ -43,25 +35,21 @@ const tidewatch = connect({
   ],
 });
 
-// A job that should keep happening. Its start, and its finish or failure, are reported.
+// Heartbeat: automatically reports start and finish (or fail if the function throws).
 await tidewatch.heartbeat("run").run(() => sweepEveryCounty());
 
-// Something the app judges for itself.
+// Check: report status directly.
 await tidewatch.check("feed-fresh").failing("King County was last swept 13 hours ago");
 await tidewatch.check("feed-fresh").ok();
 ```
 
-`connect` declares the monitors as the process starts, and again every five minutes. The list
-is everything this process owns: remove a monitor from it and Tidewatch retires it.
-[The API's reference](https://github.com/attunehq/tidewatch/blob/main/docs/api.md) says what each setting means.
+`connect` declares all listed monitors on startup and re-declares every 5 minutes. The manifest is authoritative—removing a monitor from the list retires it in Tidewatch. See the [API reference](https://github.com/attunehq/tidewatch/blob/main/docs/api.md) for all monitor options.
 
-The keys are checked as you type: `tidewatch.heartbeat("feed-fresh")` and
-`tidewatch.check("misspelled")` do not compile.
+Monitor keys and types are checked at compile time: `tidewatch.heartbeat("feed-fresh")` and `tidewatch.check("misspelled")` are TypeScript errors.
 
 ## Logs, metrics, and traces
 
-The same `connect` sends telemetry. Metrics are declared beside the monitors, and like them
-are checked as you type:
+The same `connect` instance sends telemetry. Declare metrics alongside monitors for compile-time type checking:
 
 ```ts
 const tidewatch = connect({
@@ -81,22 +69,20 @@ tidewatch.histogram("sweep.duration").record(seconds, { state: "wa" });
 
 tidewatch.log.warn("King County answered slowly", { county: "king", seconds: 41 });
 
-// A span: how long the work took, and whether it threw. Spans and log lines within it are
-// part of it, across every `await`.
+// Traces: nested spans and logs propagate automatically across `await`.
 const feed = await tidewatch.span("sweep county", async (span) => {
   span.set({ county: "king" });
   return fetch(url, { headers: { traceparent: span.traceparent } });
 });
 
-// Answering a request: join the caller's trace.
+// Server span: join an incoming caller's trace.
 await tidewatch.span(`${method} ${route}`, () => handle(request), {
   kind: "server",
   parent: request.headers.get("traceparent") ?? undefined,
 });
 ```
 
-A check can read one of those metrics, so that nothing has to report to it. Tidewatch reads
-the number once a minute and holds it against the threshold:
+Checks can also read directly from a declared metric so your app doesn't have to report to the check manually:
 
 ```ts
 {
@@ -111,64 +97,47 @@ the number once a minute and holds it against the threshold:
 },
 ```
 
-`tidewatch.check("queue-deep")` does not compile: there is nothing for the app to say.
+`tidewatch.check("queue-deep")` is a compile error because Tidewatch evaluates metric-backed checks itself.
 
-- **`service.version` is which build is running**: the tag the build was made for, if a
-  tagged release built it, and otherwise the short SHA of its commit
-  (`git rev-parse --short=7 HEAD`), given to the process by whatever builds it, in an
-  environment variable, say. Tidewatch shows it beside the service on its app's page, marks
-  the page's charts where a version first sent, and lists, on an incident's page, a version
-  that arrived as the trouble began. `package.json`'s version is usually the same from one
-  deploy to the next, and then nothing is marked and nothing listed.
-- **Labels** tell one series of a metric from another. Keep their values few: a state, a
-  route, a status. Never an id.
-- **`log` does not print.** It sends to Tidewatch only, so forward to it from the logger the
-  app already has, and keep printing as before.
-- **Sent in the background.** Log lines and spans go every five seconds, metrics every
-  minute. Nothing here waits on Tidewatch, and when it cannot be reached the newest 5,000 of
-  each are held and the rest dropped.
-- **The process's memory and processor use** (`process.memory.usage`, `process.cpu.time`)
-  are sent with no code. `runtimeMetrics: false` turns that off.
-- **`await tidewatch.close()` as the process stops**, or what is held dies with it.
-  `tidewatch.flush()` sends what is held without stopping.
+Key telemetry details:
 
-An app on Effect needs none of this for telemetry: Effect's own exporter sends its logger,
-spans, and metrics to Tidewatch ([the API's reference](https://github.com/attunehq/tidewatch/blob/main/docs/api.md#telemetry)).
+- **Deploy version (`service.version`):** Pass the git tag for tagged releases or the 7-character commit SHA (`git rev-parse --short=7 HEAD`) via an env var at build time. Tidewatch shows it on the app page, marks charts when a new version appears, and highlights recent deploys on incident pages. Avoid static `package.json` versions that don't change across deploys.
+- **Keep label cardinality low:** Use bounded values like `state`, `route`, or `status`—never user IDs or request IDs.
+- **`log` does not write to stdout:** Forward to `tidewatch.log` from your existing logger so local/container logs keep printing as usual.
+- **Background batching:** Logs and spans flush every 5 seconds; metrics every minute. Calls never block your app; if Tidewatch is unreachable, buffers hold up to 5,000 logs/spans and drop older overflow.
+- **Runtime metrics:** `process.memory.usage` and `process.cpu.time` are exported automatically (pass `runtimeMetrics: false` to disable).
+- **Graceful shutdown:** Call `await tidewatch.close()` before exiting to flush buffered telemetry (or `tidewatch.flush()` to flush without closing).
 
-## It never takes the app down with it
+Apps built on Effect don't need this client for telemetry—use Effect's built-in `Otlp.layerJson` exporter directly (see the [API reference](https://github.com/attunehq/tidewatch/blob/main/docs/api.md#telemetry)).
 
-- Nothing here throws or rejects because of Tidewatch. A call that fails is given to `onError`
-  (a `console.warn` unless you pass one), and resolves.
-- `run` starts your job without waiting to hear back, gives back what your job gave, and throws
-  what it threw. A job wrapped in `run` behaves as it did unwrapped.
-- A report that Tidewatch cannot take just now is sent again every five seconds for a minute
-  before it is given up. One lost report can be a false alarm or a missed one, so it is worth
-  the minute.
+## Safety and reliability
 
-That last one means an awaited report, and a `run` after its job has ended, can take a minute
-to resolve while Tidewatch is down. **On a path that must not wait, do not `await` them: `void`
-them.** They are sent just the same.
+- **Never throws on Tidewatch errors:** Failed API calls invoke `onError` (defaulting to `console.warn`) and resolve cleanly.
+- **`run()` is transparent:** Starts your job immediately without waiting on Tidewatch, returns your job's return value, and rethrows whatever your job throws.
+- **Retries:** Transiently failed monitor reports retry every 5 seconds for up to 1 minute so brief blips don't cause false alerts.
+
+Because of that 1-minute retry window, awaiting a report (or `run()` after your job completes) can block for up to a minute if Tidewatch is down. **On latency-sensitive paths, fire-and-forget with `void`:**
 
 ```ts
 void tidewatch.check("feed-fresh").ok();
 ```
 
-A script that exits when its job is done should `await`, or its last report dies with it.
+Short-lived scripts that exit immediately after finishing should still `await` their final report.
 
-## Where it calls, and as whom
+## Configuration
 
-| | In Attune's cluster | Anywhere else |
-| - | - | - |
-| `TIDEWATCH_URL` | Tidewatch's address inside the cluster. | Its public address. |
-| Proves itself with | The token Kubernetes keeps at `/var/run/secrets/tidewatch/token`, once the pod asks for one. Nothing to configure. | `TIDEWATCH_API_KEY`, from the app's secret store. |
+| Setting | In Attune's cluster | Outside the cluster |
+| ------- | ------------------- | ------------------- |
+| `TIDEWATCH_URL` | In-cluster Service URL | Public URL (`https://tidewatch.tunas.dev`) |
+| Authentication | Projected Kubernetes token at `/var/run/secrets/tidewatch/token` (automatic) | `TIDEWATCH_API_KEY` from your secret store |
 
-[The API's reference](https://github.com/attunehq/tidewatch/blob/main/docs/api.md) has both addresses, and how a pod asks for the token.
+See the [API reference](https://github.com/attunehq/tidewatch/blob/main/docs/api.md) for URLs and the Kubernetes volume snippet.
 
-With `TIDEWATCH_URL` unset, as on a laptop, every call does nothing, quietly.
+When `TIDEWATCH_URL` is unset (such as on a laptop), every call is a silent no-op.
 
-## Working on it
+## Development
 
-The client is written in attunehq/tidewatch, at `clients/typescript`. There,
-`scripts/smoke-image` runs `tidewatch.test.ts` against a real Tidewatch built from that
-repository, and `scripts/check-client` is the part of that which checks the client.
-`scripts/package-client` builds what apps depend on.
+Developed in `attunehq/tidewatch` at `clients/typescript`:
+
+- `scripts/smoke-image` builds the Tidewatch Docker image and runs `tidewatch.test.ts` against it (`scripts/check-client` runs just the client checks).
+- `scripts/package-client` builds and validates the published package.

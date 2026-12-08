@@ -1,8 +1,8 @@
 {
   "name": "@attunehq/tidewatch",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": true,
-  "description": "Tidewatch's client for TypeScript: an app's monitors, logs, metrics, and traces.",
+  "description": "TypeScript client for Tidewatch monitors, logs, metrics, and traces.",
   "license": "UNLICENSED",
   "repository": "github:attunehq/tidewatch-client",
   "type": "module",
