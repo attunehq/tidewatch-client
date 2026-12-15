@@ -87,6 +87,12 @@ export interface CheckSettings {
    * nothing then reports to the check: `check(key)` on it is refused.
    */
   readonly metric?: MetricSettings;
+  /**
+   * Open each incident as a quiet warning, and page only if failures are still arriving
+   * this long after it opened. Only with `silence: { recovers_after_seconds }` and
+   * `severity: "page"`. Pages at once unless given.
+   */
+  readonly escalate_after_seconds?: number;
 }
 
 interface Described {

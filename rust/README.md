@@ -9,7 +9,7 @@ This crate covers telemetry only; Rust apps declare and report monitors over pla
 Add the tagged dependency from [attunehq/tidewatch-client](https://github.com/attunehq/tidewatch-client) (see [clients/README.md](../README.md) for versioning details):
 
 ```toml
-tidewatch-client = { git = "https://github.com/attunehq/tidewatch-client", tag = "v0.1.2" }
+tidewatch-client = { git = "https://github.com/attunehq/tidewatch-client", tag = "v0.1.3" }
 ```
 
 ### Matching your `metrics` crate version

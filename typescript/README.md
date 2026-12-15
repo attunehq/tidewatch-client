@@ -7,7 +7,7 @@
 Install the tagged release from [attunehq/tidewatch-client](https://github.com/attunehq/tidewatch-client) (see [clients/README.md](../README.md) for versioning details):
 
 ```sh
-pnpm add github:attunehq/tidewatch-client#v0.1.2    # or bun add / npm install
+pnpm add github:attunehq/tidewatch-client#v0.1.3    # or bun add / npm install
 ```
 
 The package ships pre-compiled JavaScript and `.d.ts` types so Node can import it directly from `node_modules`. To upgrade, bump the tag; older versions remain compatible with the versioned `/v1` API.

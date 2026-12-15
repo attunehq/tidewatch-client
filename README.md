@@ -14,7 +14,7 @@ Both clients are published to the public repository [attunehq/tidewatch-client](
 **TypeScript:**
 
 ```sh
-pnpm add github:attunehq/tidewatch-client#v0.1.2
+pnpm add github:attunehq/tidewatch-client#v0.1.3
 # or: bun add / npm install
 ```
 
@@ -25,7 +25,7 @@ import { connect } from "@attunehq/tidewatch";
 **Rust:**
 
 ```toml
-tidewatch-client = { git = "https://github.com/attunehq/tidewatch-client", tag = "v0.1.2" }
+tidewatch-client = { git = "https://github.com/attunehq/tidewatch-client", tag = "v0.1.3" }
 ```
 
 To upgrade, bump the tag. Older versions continue working against the versioned `/v1` API.
